@@ -54,3 +54,29 @@ without repository access. The APK is a debug build for personal testing.
 - Database v2: old (wrongly parsed) rows are dropped and re-imported from the SMS inbox on first launch. Opening balance is preserved.
 - UI redesigned: dark theme, RTL, bottom tabs (Home / Expenses / Transactions), balance card, donut chart by category.
 - Tap any transaction to see the original SMS, or ignore it permanently.
+
+## v0.4.0
+- Only SMS from CIB and Al-Ahly are read; every other sender is ignored.
+- Only messages containing «تم خصم» (expense), «تم إيداع» (income) or «تم تحويل مبلغ» (income when it says «على/إلى حسابك», expense when «من حسابك») are counted.
+- Any message that looks like an OTP / verification code is ignored, even if it mentions an amount.
+- Home tab: pick a period (this month / last 30 days / last 7 days / custom) and see income and expenses for it.
+- Database v3: rows are dropped and re-imported on first launch. Opening balance and ignored transactions are kept.
+- To change what is counted, edit the lists at the top of `SmsParser.kt`.
+
+## v0.4.1
+- Also counted: «تم إضافة» (income, e.g. instant transfer to the prepaid card) and «تم تنفيذ تحويل» (instant transfer: expense when it says «من حسابك/بطاقتك», income when «لحسابك/لبطاقتك»).
+- The «المتاح 75.33EGP» available-balance figure is no longer mistaken for the amount.
+- Verified on 6 real SMS formats: 25.00 income, 3,274.67 income, 40.00 expense, 25 expense, 205.00 expense, OTP ignored.
+- Database v4: rows are re-imported on first launch.
+
+## v0.5.0 — Where did the money go?
+- The merchant / recipient is read from the SMS («عند …», «إلى …», «at …») and shown as the transaction title.
+- Expenses are auto-categorised by keywords (food, transport, shopping, bills & telecom, entertainment, health, cash, transfers to people, other).
+- Expenses tab: donut by category with percentages, plus a «صرفت فين؟» card with the top places/people.
+- Tap an expense to change its category; the choice is saved for that merchant and applied to all its transactions (table `category_rules`).
+- Keyword lists live in `Categorizer.kt`.
+
+## v0.6.0 — Transaction notifications
+- A notification appears the moment a new CIB / Al-Ahly transaction SMS arrives (even if the app is closed): amount, merchant, category and the calculated balance. Tap it to open the app.
+- Android 13+ asks for the notifications permission on first launch. A switch on the Home tab turns the alerts on/off.
+- Fixed double counting: a message stored live by the receiver is no longer stored again when the inbox is imported (database v6, adds `src`). Long multi-part SMS are joined before parsing.
