@@ -35,3 +35,15 @@ This repository includes a GitHub Actions workflow at
 Note: GitHub requires you to sign in and authorize the repository workflow. This
 archive prepares the cloud build; it cannot start a build in your GitHub account
 without repository access. The APK is a debug build for personal testing.
+
+## v0.2.0 — Transaction source filter
+- Multi-select filter by SMS sender (e.g. NBE + CIB, Vodafone Cash alone, or any combination). No selection = all sources.
+- Optional start/end date range.
+- "التقرير الناتج" card shows total expenses, total income, and transaction count for the selected sources and period.
+- Sources are detected automatically from the SMS senders already parsed on the device.
+
+## Build fixes included (all verified against the real GitHub Actions errors)
+1. `setup-android@v3` -> `@v4` with `packages: 'platform-tools'` (fixes "Failed to find package 'tools'").
+2. Google Maven Central mirror in `settings.gradle.kts` (fixes 403 Forbidden from Maven Central).
+3. Java and Kotlin both target JVM 17 (fixes the 1.8 vs 17 mismatch).
+4. `compileSdk = 35` kept in `app/build.gradle.kts` (fixes "compileSdkVersion is not specified").
