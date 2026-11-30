@@ -2,6 +2,7 @@ package com.masroofy.app
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.provider.Telephony
 import androidx.activity.ComponentActivity
@@ -11,6 +12,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,7 +55,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = TransactionStore(this)
-        val needed = arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS)
+        val needed = buildList {
+            add(Manifest.permission.READ_SMS)
+            add(Manifest.permission.RECEIVE_SMS)
+            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+        }.toTypedArray()
         if (needed.any { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }) {
             permissionLauncher.launch(needed)
         } else importInbox()
@@ -72,7 +79,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    @OptIn(ExperimentalMaterial3Api::class)
+    @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
     @Composable
     private fun AppRoot() {
         var tab by remember { mutableIntStateOf(0) }
@@ -81,13 +88,22 @@ class MainActivity : ComponentActivity() {
         var fromDate by remember { mutableStateOf<Long?>(null) }
         var toDate by remember { mutableStateOf<Long?>(null) }
         var openTx by remember { mutableStateOf<Transaction?>(null) }
+        var notif by remember { mutableStateOf(store.notificationsEnabled()) }
 
         val transactions = remember(refresh) { store.all() }
-        // Transfers between your own accounts are shown but never counted as income/expense.
-        val real = transactions.filter { it.category != SmsParser.TRANSFER }
-        val income = real.filter { it.direction == Direction.INCOME }.sumOf { it.amount }
-        val expenses = real.filter { it.direction == Direction.EXPENSE }.sumOf { it.amount }
+        val rules = remember(refresh) { store.rules() }
+        // Category of a transaction: the user's choice for that merchant, else a keyword guess. Income keeps its own label.
+        val catOf: (Transaction) -> String = { tx -> Categorizer.effective(tx, rules) }
+        val income = transactions.filter { it.direction == Direction.INCOME }.sumOf { it.amount }
+        val expenses = transactions.filter { it.direction == Direction.EXPENSE }.sumOf { it.amount }
         val balance = store.openingBalance() + income - expenses
+
+        // Home tab: income / expenses for the chosen period only (balance stays all-time).
+        val inPeriod = transactions.filter { tx -> (fromDate == null || tx.date >= fromDate!!) && (toDate == null || tx.date <= toDate!!) }
+        val pIncome = inPeriod.filter { it.direction == Direction.INCOME }.sumOf { it.amount }
+        val pExpenses = inPeriod.filter { it.direction == Direction.EXPENSE }.sumOf { it.amount }
+        val periodLabel = if (fromDate == null && toDate == null) "كل الفترة"
+        else "من ${fromDate?.let { fmtDate(it) } ?: "البداية"} إلى ${toDate?.let { fmtDate(it) } ?: "النهاردة"}"
 
         val senders = remember(transactions) { transactions.map { it.sender }.distinct().sorted() }
         val filtered = transactions.filter { tx ->
@@ -95,13 +111,19 @@ class MainActivity : ComponentActivity() {
                 (fromDate == null || tx.date >= fromDate!!) &&
                 (toDate == null || tx.date <= toDate!!)
         }
-        val fReal = filtered.filter { it.category != SmsParser.TRANSFER }
+        val fReal = filtered
         val fIncome = fReal.filter { it.direction == Direction.INCOME }.sumOf { it.amount }
         val fExpenses = fReal.filter { it.direction == Direction.EXPENSE }.sumOf { it.amount }
         val byCategory = fReal.filter { it.direction == Direction.EXPENSE }
-            .groupBy { it.category }
+            .groupBy { catOf(it) }
             .map { it.key to it.value.sumOf { t -> t.amount } }
             .sortedByDescending { it.second }
+
+        val byMerchant = fReal.filter { it.direction == Direction.EXPENSE }
+            .groupBy { Categorizer.merchantOf(it.description) ?: "غير معروف" }
+            .map { Triple(it.key, it.value.size, it.value.sumOf { t -> t.amount }) }
+            .sortedByDescending { it.third }
+            .take(10)
 
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -119,14 +141,16 @@ class MainActivity : ComponentActivity() {
                                     Spacer(Modifier.height(12.dp))
                                     HorizontalDivider(color = Color(0xFF2A2A2A))
                                     Spacer(Modifier.height(12.dp))
+                                    Text(periodLabel, color = Muted, fontSize = 12.sp)
+                                    Spacer(Modifier.height(6.dp))
                                     Row(Modifier.fillMaxWidth()) {
                                         Column(Modifier.weight(1f)) {
                                             Text("إجمالي الدخل", color = Muted, fontSize = 13.sp)
-                                            Text(money(income), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                            Text(money(pIncome), fontSize = 18.sp, fontWeight = FontWeight.Bold)
                                         }
                                         Column(Modifier.weight(1f)) {
                                             Text("إجمالي المصروفات", color = Muted, fontSize = 13.sp)
-                                            Text(money(expenses), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                            Text(money(pExpenses), fontSize = 18.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                     Spacer(Modifier.height(12.dp))
@@ -135,8 +159,16 @@ class MainActivity : ComponentActivity() {
                                     Text("آخر عملية", color = Muted)
                                     val last = transactions.firstOrNull()
                                     if (last == null) Text("لسه مفيش عمليات")
-                                    else TxRow(last) { openTx = last }
+                                    else TxRow(last, catOf(last)) { openTx = last }
                                 }
+                            }
+                            item {
+                                DateRangeCard(
+                                    fromDate = fromDate,
+                                    toDate = toDate,
+                                    onFromDate = { fromDate = it },
+                                    onToDate = { toDate = it }
+                                )
                             }
                             item {
                                 AppCard {
@@ -149,7 +181,18 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             item {
-                                Text("التحويلات بين حساباتك مش بتتحسب دخل ولا مصروف. اضغط على أي عملية تشوف الرسالة الأصلية أو تتجاهلها.", color = Muted, fontSize = 12.sp)
+                                AppCard {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text("تنبيهات العمليات", fontWeight = FontWeight.Bold)
+                                            Text("إشعار فوري أول ما توصل رسالة خصم أو إيداع أو تحويل جديدة.", color = Muted, fontSize = 12.sp)
+                                        }
+                                        Switch(checked = notif, onCheckedChange = { notif = it; store.setNotificationsEnabled(it) })
+                                    }
+                                }
+                            }
+                            item {
+                                Text("بنحسب بس رسائل الأهلي وCIB اللي فيها «تم خصم» أو «تم إيداع» أو «تم تحويل مبلغ». اضغط على أي عملية تشوف الرسالة الأصلية أو تتجاهلها.", color = Muted, fontSize = 12.sp)
                             }
                         }
 
@@ -192,8 +235,25 @@ class MainActivity : ComponentActivity() {
                                                 Box(Modifier.size(12.dp).background(ChartColors[i % ChartColors.size], RoundedCornerShape(3.dp)))
                                                 Spacer(Modifier.width(8.dp))
                                                 Text(c.first, Modifier.weight(1f))
-                                                Text(money(c.second), fontWeight = FontWeight.Bold)
+                                                Text(money(c.second) + "  (" + (if (fExpenses > 0) (c.second / fExpenses * 100).toInt() else 0) + "%)", fontWeight = FontWeight.Bold)
                                             }
+                                        }
+                                    }
+                                }
+                            }
+                            item {
+                                AppCard {
+                                    Text("صرفت فين؟", fontWeight = FontWeight.Bold)
+                                    Text("أكتر الأماكن والأشخاص اللي اتصرف عليهم", color = Muted, fontSize = 12.sp)
+                                    Spacer(Modifier.height(8.dp))
+                                    if (byMerchant.isEmpty()) Text("مفيش مصروفات في الاختيار ده", color = Muted)
+                                    byMerchant.forEach { (name, count, total) ->
+                                        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(name)
+                                                Text("$count عملية", color = Muted, fontSize = 12.sp)
+                                            }
+                                            Text(money(total), fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -206,7 +266,7 @@ class MainActivity : ComponentActivity() {
                                 Text("${filtered.size} عملية — اضغط على أي عملية تشوف الرسالة الأصلية", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
                             }
                             items(filtered, key = { it.key }) { tx ->
-                                TxRow(tx) { openTx = tx }
+                                TxRow(tx, catOf(tx)) { openTx = tx }
                                 HorizontalDivider(color = Color(0xFF2A2A2A))
                             }
                         }
@@ -221,13 +281,37 @@ class MainActivity : ComponentActivity() {
         }
 
         openTx?.let { tx ->
+            val merchant = Categorizer.merchantOf(tx.description)
+            val merchantKey = merchant?.lowercase()
+            val current = catOf(tx)
             AlertDialog(
                 onDismissRequest = { openTx = null },
-                title = { Text(tx.category) },
+                title = { Text(merchant ?: current) },
                 text = {
-                    Column {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
                         Text("${money(tx.amount)} · ${tx.sender}", fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(8.dp))
+                        if (tx.direction == Direction.EXPENSE) {
+                            Text("التصنيف: $current", color = Muted, fontSize = 13.sp)
+                            Text(
+                                if (merchantKey != null) "غيّر التصنيف (هيتطبق على كل عمليات «$merchant»):"
+                                else "الرسالة مش فيها اسم مكان، فمش هقدر أحفظ تصنيف ليها.",
+                                color = Muted, fontSize = 12.sp
+                            )
+                            if (merchantKey != null) {
+                                Spacer(Modifier.height(6.dp))
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Categorizer.ALL.forEach { c ->
+                                        FilterChip(
+                                            selected = c == current,
+                                            onClick = { store.setRule(merchantKey, c); refresh++ },
+                                            label = { Text(c) }
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                        }
                         Text("الرسالة الأصلية:", color = Muted, fontSize = 12.sp)
                         Text(tx.description)
                     }
@@ -264,12 +348,12 @@ private fun AppCard(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun TxRow(tx: Transaction, onClick: () -> Unit) {
+private fun TxRow(tx: Transaction, category: String, onClick: () -> Unit) {
     ListItem(
         modifier = Modifier.clickable(onClick = onClick),
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        headlineContent = { Text(tx.category) },
-        supportingContent = { Text(SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(Date(tx.date)) + " · " + tx.sender, color = Muted) },
+        headlineContent = { Text(Categorizer.merchantOf(tx.description) ?: category) },
+        supportingContent = { Text(category + " · " + SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(Date(tx.date)) + " · " + tx.sender, color = Muted) },
         trailingContent = {
             val income = tx.direction == Direction.INCOME
             Text((if (income) "+" else "−") + money(tx.amount), color = if (income) Green else Red, fontWeight = FontWeight.Bold)
