@@ -47,3 +47,10 @@ without repository access. The APK is a debug build for personal testing.
 2. Google Maven Central mirror in `settings.gradle.kts` (fixes 403 Forbidden from Maven Central).
 3. Java and Kotlin both target JVM 17 (fixes the 1.8 vs 17 mismatch).
 4. `compileSdk = 35` kept in `app/build.gradle.kts` (fixes "compileSdkVersion is not specified").
+
+## v0.3.0
+- Parser rewritten: balance amounts ("الرصيد", "available balance") are removed before the amount is read, amounts must sit next to a currency marker, Arabic-Indic digits supported, OTP / declined / promo messages ignored.
+- Transfers are shown but not counted as income or expense.
+- Database v2: old (wrongly parsed) rows are dropped and re-imported from the SMS inbox on first launch. Opening balance is preserved.
+- UI redesigned: dark theme, RTL, bottom tabs (Home / Expenses / Transactions), balance card, donut chart by category.
+- Tap any transaction to see the original SMS, or ignore it permanently.
