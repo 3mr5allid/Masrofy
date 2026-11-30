@@ -38,39 +38,78 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 var opening by remember { mutableStateOf(store.openingBalance().toString()) }
+                var selected by remember { mutableStateOf(setOf<String>()) }
+                var fromDate by remember { mutableStateOf<Long?>(null) }
+                var toDate by remember { mutableStateOf<Long?>(null) }
                 val transactions = remember(refresh) { store.all() }
                 val income = transactions.filter { it.direction == Direction.INCOME }.sumOf { it.amount }
                 val expenses = transactions.filter { it.direction == Direction.EXPENSE }.sumOf { it.amount }
                 val balance = store.openingBalance() + income - expenses
-                Column(Modifier.fillMaxSize().padding(20.dp)) {
-                    Text("Masroofy", style = MaterialTheme.typography.headlineLarge)
-                    Text("إدارة فلوسك بشكل أبسط", style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(18.dp))
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(18.dp)) {
-                            Text("الرصيد المحسوب", style = MaterialTheme.typography.titleMedium)
-                            Text(money(balance), style = MaterialTheme.typography.headlineMedium)
-                            Spacer(Modifier.height(8.dp))
-                            Text("دخل: ${money(income)}")
-                            Text("مصروفات: ${money(expenses)}")
+
+                // Sources = senders of the SMS messages that were parsed as transactions.
+                val senders = remember(transactions) { transactions.map { it.sender }.distinct().sorted() }
+                val filtered = transactions.filter { tx ->
+                    (selected.isEmpty() || tx.sender in selected) &&
+                        (fromDate == null || tx.date >= fromDate!!) &&
+                        (toDate == null || tx.date <= toDate!!)
+                }
+                val fIncome = filtered.filter { it.direction == Direction.INCOME }.sumOf { it.amount }
+                val fExpenses = filtered.filter { it.direction == Direction.EXPENSE }.sumOf { it.amount }
+
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    item {
+                        Text("Masroofy", style = MaterialTheme.typography.headlineLarge)
+                        Text("إدارة فلوسك بشكل أبسط", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    item {
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(18.dp)) {
+                                Text("الرصيد المحسوب", style = MaterialTheme.typography.titleMedium)
+                                Text(money(balance), style = MaterialTheme.typography.headlineMedium)
+                                Spacer(Modifier.height(8.dp))
+                                Text("دخل: ${money(income)}")
+                                Text("مصروفات: ${money(expenses)}")
+                            }
                         }
                     }
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(value = opening, onValueChange = { opening = it }, label = { Text("الرصيد الافتتاحي بالجنيه") }, singleLine = true)
-                    Button(onClick = { opening.toDoubleOrNull()?.let { store.setOpeningBalance(it); refresh++ } }) { Text("حفظ الرصيد الافتتاحي") }
-                    Spacer(Modifier.height(12.dp))
-                    Text("آخر العمليات", style = MaterialTheme.typography.titleLarge)
-                    LazyColumn(Modifier.weight(1f)) {
-                        items(transactions, key = { it.key }) { tx ->
-                            ListItem(
-                                headlineContent = { Text(tx.category) },
-                                supportingContent = { Text(SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(tx.date)) + " · " + tx.sender) },
-                                trailingContent = { Text((if (tx.direction == Direction.INCOME) "+" else "−") + money(tx.amount)) }
-                            )
-                            Divider()
+                    item {
+                        OutlinedTextField(value = opening, onValueChange = { opening = it }, label = { Text("الرصيد الافتتاحي بالجنيه") }, singleLine = true)
+                        Button(onClick = { opening.toDoubleOrNull()?.let { store.setOpeningBalance(it); refresh++ } }) { Text("حفظ الرصيد الافتتاحي") }
+                    }
+                    item {
+                        SourceFilterCard(
+                            senders = senders,
+                            selected = selected,
+                            onToggle = { s -> selected = if (s in selected) selected - s else selected + s },
+                            onClearSources = { selected = emptySet() },
+                            fromDate = fromDate,
+                            toDate = toDate,
+                            onFromDate = { fromDate = it },
+                            onToDate = { toDate = it }
+                        )
+                    }
+                    item {
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(18.dp)) {
+                                Text("التقرير الناتج", style = MaterialTheme.typography.titleMedium)
+                                Text("إجمالي المصروفات: ${money(fExpenses)}", style = MaterialTheme.typography.titleLarge)
+                                Text("إجمالي الدخل: ${money(fIncome)}")
+                                Text("عدد العمليات: ${filtered.size}")
+                            }
                         }
                     }
-                    Text("تُحفظ البيانات محليًا على الجهاز. راجع العمليات لأن تنسيقات رسائل البنوك تختلف.", style = MaterialTheme.typography.bodySmall)
+                    item { Text("آخر العمليات", style = MaterialTheme.typography.titleLarge) }
+                    items(filtered, key = { it.key }) { tx ->
+                        ListItem(
+                            headlineContent = { Text(tx.category) },
+                            supportingContent = { Text(SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(tx.date)) + " · " + tx.sender) },
+                            trailingContent = { Text((if (tx.direction == Direction.INCOME) "+" else "−") + money(tx.amount)) }
+                        )
+                        HorizontalDivider()
+                    }
+                    item {
+                        Text("تُحفظ البيانات محليًا على الجهاز. راجع العمليات لأن تنسيقات رسائل البنوك تختلف.", style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }
