@@ -4,12 +4,15 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+
+val AppCardColor = Color(0xFF141414)
 
 /** DatePicker returns UTC midnight; convert the picked day to local start/end of that day. */
 private fun localDay(utcMs: Long, endOfDay: Boolean): Long {
@@ -41,7 +44,7 @@ fun SourceFilterCard(
     onToDate: (Long?) -> Unit
 ) {
     var picking by remember { mutableStateOf<String?>(null) }
-    Card(Modifier.fillMaxWidth()) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = AppCardColor)) {
         Column(Modifier.padding(16.dp)) {
             Text("مصادر المعاملات", style = MaterialTheme.typography.titleMedium)
             Text("اختار مصدر أو أكتر، والتقرير هيجمع معاملاتهم مع بعض.", style = MaterialTheme.typography.bodySmall)
