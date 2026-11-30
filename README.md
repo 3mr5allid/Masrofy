@@ -1,0 +1,37 @@
+# Masroofy — Android MVP scaffold
+
+A local-first Android starter app that requests SMS permissions, imports SMS inbox messages, listens for incoming SMS, and stores parsed transactions in SQLite on-device.
+
+## Open
+1. Install Android Studio (current stable).
+2. Open this folder as a project.
+3. Allow Gradle sync to download Android dependencies.
+4. Run on a real Android phone. SMS permissions and incoming SMS broadcasts cannot be fully tested in the emulator without a configured SMS environment.
+
+## Important limitations
+- The parser is a generic first pass. Bank SMS formats vary; test with redacted samples and add bank-specific rules. It may miss messages or misclassify some amounts.
+- Balance is calculated from a user-entered opening balance plus parsed transactions; SMS alone cannot know the true current account balance.
+- Transfers between your own accounts need paired account tracking to avoid counting them as spending. This MVP currently tags transfers but does not yet pair accounts.
+- No SMS body is uploaded. Data is stored in the app's local SQLite database.
+- Do not use this app to collect OTPs or banking credentials. OTP/security SMS are excluded by the parser.
+- Google Play lists SMS-based money management as a potentially eligible use case, subject to review, declaration, and all user-data requirements. Do not assume approval; review the current policy before publishing. See https://support.google.com/googleplay/android-developer/answer/10208820.
+
+## Next step
+Use anonymized SMS examples from your bank (remove name, phone, account/card numbers, balance identifiers, and any codes) to tune the parser. Do not send OTPs or full account details.
+
+
+## Cloud build (no laptop required)
+
+This repository includes a GitHub Actions workflow at
+`.github/workflows/android-apk.yml`. It builds a debug APK in the cloud.
+
+1. On your phone, create a GitHub repository and choose **Add file → Upload files**.
+2. Upload the contents of this `Masroofy` project folder (not the ZIP file itself),
+   including the hidden `.github` folder and its workflow file.
+3. Commit to the `main` branch. Open the repository's **Actions** tab.
+4. Open **Build Masroofy APK** and wait for the run to finish successfully.
+5. Download the `Masroofy-debug-apk` artifact, extract it, and install `app-debug.apk`.
+
+Note: GitHub requires you to sign in and authorize the repository workflow. This
+archive prepares the cloud build; it cannot start a build in your GitHub account
+without repository access. The APK is a debug build for personal testing.
